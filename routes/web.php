@@ -15,6 +15,7 @@ use App\Http\Controllers\MailTestController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\RelatorioPdfAdminController;
 use App\Http\Controllers\RelatorioPdfContingenciaController;
+use App\Http\Controllers\DepoimentoController;
 use App\Http\Controllers\TurmaController;
 use App\Models\Material;
 use App\Models\Turma;
@@ -69,6 +70,16 @@ Route::middleware(['auth'])->prefix('admin')->group(function () {
     Route::get('/turmas/{turma}/edit', [TurmaController::class, 'edit'])->name('turmas.edit');
     Route::put('/turmas/{turma}', [TurmaController::class, 'update'])->name('turmas.update');
     Route::delete('/turmas/{turma}', [TurmaController::class, 'destroy'])->name('turmas.destroy');
+
+    // Depoimentos da página /mentoria
+    Route::get('/depoimentos', [DepoimentoController::class, 'index'])->name('depoimentos.index');
+    Route::get('/depoimentos/create', [DepoimentoController::class, 'create'])->name('depoimentos.create');
+    Route::post('/depoimentos', [DepoimentoController::class, 'store'])->name('depoimentos.store');
+    Route::post('/depoimentos/reordenar', [DepoimentoController::class, 'reordenar'])->name('depoimentos.reordenar');
+    Route::get('/depoimentos/{depoimento}/edit', [DepoimentoController::class, 'edit'])->name('depoimentos.edit');
+    Route::put('/depoimentos/{depoimento}', [DepoimentoController::class, 'update'])->name('depoimentos.update');
+    Route::post('/depoimentos/{depoimento}/visibilidade', [DepoimentoController::class, 'alternarVisibilidade'])->name('depoimentos.visibilidade');
+    Route::delete('/depoimentos/{depoimento}', [DepoimentoController::class, 'destroy'])->name('depoimentos.destroy');
 
     // Alunos routes
     Route::get('/alunos', [AlunoController::class, 'index'])->name('alunos.index');
