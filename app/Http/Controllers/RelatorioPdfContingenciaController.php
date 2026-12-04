@@ -76,7 +76,11 @@ class RelatorioPdfContingenciaController extends Controller
             return $this->falha($request, ['aluno_id' => 'Gere o PDF de um aluno por vez.']);
         }
 
+        $hoje = now('America/Sao_Paulo')->toDateString();
         $chaves = $catalog->chaves();
+        $request->merge([
+            'modo' => $request->input('modo', 'liberado') ?: 'liberado',
+        ]);
         $data = $request->validate([
             'aluno_id' => [
                 'required',
@@ -85,26 +89,68 @@ class RelatorioPdfContingenciaController extends Controller
                     $query->whereNotNull('tutory_id')->where('tutory_id', '!=', '');
                 }),
             ],
-            'periodo' => ['required', 'string', Rule::in($chaves)],
+            'modo' => ['required', 'string', Rule::in(['liberado', 'personalizado'])],
+            'periodo' => [
+                'exclude_if:modo,personalizado',
+                'required_if:modo,liberado',
+                'string',
+                Rule::in($chaves),
+            ],
+            'data_inicio' => [
+                'exclude_if:modo,liberado',
+                'required_if:modo,personalizado',
+                'date',
+                'after_or_equal:'.RelatorioPeriodoCatalog::INICIO,
+                'before_or_equal:'.$hoje,
+            ],
+            'data_fim' => [
+                'exclude_if:modo,liberado',
+                'required_if:modo,personalizado',
+                'date',
+                'after_or_equal:data_inicio',
+                'before_or_equal:'.$hoje,
+            ],
             'progress_token' => ['nullable', 'string', 'uuid'],
             'acao' => ['nullable', 'string', Rule::in(['baixar', 'enviar'])],
         ], [
             'aluno_id.required' => 'Selecione um aluno.',
             'aluno_id.exists' => 'Aluno inválido ou sem vínculo com a Tutory.',
-            'periodo.required' => 'Selecione o mês/período.',
+            'periodo.required_if' => 'Selecione o mês/período.',
             'periodo.in' => 'Este período ainda não está disponível.',
+            'data_inicio.required_if' => 'Informe a data inicial.',
+            'data_inicio.after_or_equal' => 'A data inicial só pode ser a partir de janeiro de 2026.',
+            'data_inicio.before_or_equal' => 'A data inicial não pode ser no futuro.',
+            'data_fim.required_if' => 'Informe a data final.',
+            'data_fim.after_or_equal' => 'A data final precisa ser igual ou depois da inicial.',
+            'data_fim.before_or_equal' => 'A data final não pode ser no futuro.',
             'acao.in' => 'Ação inválida. Use baixar ou enviar.',
         ]);
 
-        $periodo = $catalog->encontrar((string) $data['periodo']);
-        if ($periodo === null) {
-            return $this->falha($request, ['periodo' => 'Este período ainda não está disponível.']);
+        $modo = (string) $data['modo'];
+        if ($modo === 'personalizado') {
+            $inicio = (string) $data['data_inicio'];
+            $fim = (string) $data['data_fim'];
+            $periodo = [
+                'chave' => $inicio.'|'.$fim,
+                'year_month' => substr($inicio, 0, 7),
+                'period' => RelatorioPdfContingencia::PERIODO_PERSONALIZADO,
+                'label' => \DateTimeImmutable::createFromFormat('Y-m-d', $inicio)->format('d/m/Y')
+                    .' a '
+                    .\DateTimeImmutable::createFromFormat('Y-m-d', $fim)->format('d/m/Y'),
+                'inicio' => $inicio,
+                'fim' => $fim,
+                'personalizado' => true,
+            ];
+        } else {
+            $periodo = $catalog->encontrar((string) ($data['periodo'] ?? ''));
+            if ($periodo === null) {
+                return $this->falha($request, ['periodo' => 'Este período ainda não está disponível.']);
+            }
         }
 
         $aluno = Aluno::query()->findOrFail($data['aluno_id']);
         $enviar = ($data['acao'] ?? 'baixar') === 'enviar';
         $token = (string) ($data['progress_token'] ?? '');
-
         if ($enviar) {
             try {
                 $contingencia->validarEnvio($aluno);

@@ -69,14 +69,33 @@
                 @endif
             </div>
 
-            <div class="mb-8">
-                <span class="block text-sm font-semibold text-gray-700">Mês / período *</span>
-                @php
+            @php
+                $modoPadrao = old('modo', 'liberado');
                 $periodoPadrao = old('periodo', $periodos === [] ? '' : ($periodos[array_key_last($periodos)]['chave'] ?? ''));
                 $periodoSelecionado = collect($periodos)->firstWhere('chave', $periodoPadrao);
-                @endphp
+                $dataMinima = \App\Services\Tutory\RelatorioPeriodoCatalog::INICIO;
+                $dataMaxima = now('America/Sao_Paulo')->toDateString();
+            @endphp
+
+            <fieldset class="mb-6">
+                <legend class="text-sm font-semibold text-gray-700 mb-2">Como escolher o período *</legend>
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <label class="inline-flex items-center gap-2 text-sm text-gray-800 cursor-pointer">
+                        <input type="radio" name="modo" value="liberado" class="text-primary focus:ring-primary" {{ $modoPadrao === 'liberado' ? 'checked' : '' }} {{ $periodos === [] ? 'disabled' : '' }}>
+                        Quinzena liberada
+                    </label>
+                    <label class="inline-flex items-center gap-2 text-sm text-gray-800 cursor-pointer">
+                        <input type="radio" name="modo" value="personalizado" class="text-primary focus:ring-primary" {{ $modoPadrao === 'personalizado' || $periodos === [] ? 'checked' : '' }}>
+                        Intervalo personalizado
+                    </label>
+                </div>
+                <p class="text-xs text-gray-500 mt-2">O intervalo personalizado permite mais de 15 dias para um aluno, sem alterar o job quinzenal.</p>
+            </fieldset>
+
+            <div id="bloco-periodo-liberado" class="mb-8 {{ $modoPadrao === 'personalizado' || $periodos === [] ? 'hidden' : '' }}">
+                <span class="block text-sm font-semibold text-gray-700">Mês / período *</span>
                 <div id="combo-periodo" class="mt-2">
-                    <select id="campo-periodo" name="periodo" required class="sr-only" tabindex="-1" aria-hidden="true">
+                    <select id="campo-periodo" name="periodo" class="sr-only" tabindex="-1" aria-hidden="true" {{ $modoPadrao === 'liberado' && $periodos !== [] ? 'required' : '' }}>
                         @forelse($periodos as $periodo)
                         <option value="{{ $periodo['chave'] }}" {{ (string) $periodoPadrao === (string) $periodo['chave'] ? 'selected' : '' }}>
                             {{ $periodo['label'] }}
@@ -107,11 +126,26 @@
                 </div>
             </div>
 
+            <div id="bloco-periodo-personalizado" class="mb-8 {{ $modoPadrao === 'personalizado' || $periodos === [] ? '' : 'hidden' }}">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <label class="block">
+                        <span class="text-sm font-semibold text-gray-700">Data inicial *</span>
+                        <input id="campo-data-inicio" type="date" name="data_inicio" value="{{ old('data_inicio') }}" min="{{ $dataMinima }}" max="{{ $dataMaxima }}" class="mt-2 w-full rounded border border-gray-300 p-3 focus:ring-primary focus:border-primary @error('data_inicio') border-red-500 @enderror" {{ $modoPadrao === 'personalizado' || $periodos === [] ? 'required' : '' }}>
+                        @error('data_inicio') <p class="text-red-600 text-sm mt-2">{{ $message }}</p> @enderror
+                    </label>
+                    <label class="block">
+                        <span class="text-sm font-semibold text-gray-700">Data final *</span>
+                        <input id="campo-data-fim" type="date" name="data_fim" value="{{ old('data_fim') }}" min="{{ $dataMinima }}" max="{{ $dataMaxima }}" class="mt-2 w-full rounded border border-gray-300 p-3 focus:ring-primary focus:border-primary @error('data_fim') border-red-500 @enderror" {{ $modoPadrao === 'personalizado' || $periodos === [] ? 'required' : '' }}>
+                        @error('data_fim') <p class="text-red-600 text-sm mt-2">{{ $message }}</p> @enderror
+                    </label>
+                </div>
+            </div>
+
             <div class="flex flex-col sm:flex-row justify-end gap-3">
-                <button id="btn-gerar-pdf" type="submit" data-acao="baixar" class="px-6 py-3 bg-white border border-primary text-primary hover:bg-gray-50 rounded font-medium transition" {{ $alunos->isEmpty() || $periodos === [] ? 'disabled' : '' }}>
+                <button id="btn-gerar-pdf" type="submit" data-acao="baixar" class="px-6 py-3 bg-white border border-primary text-primary hover:bg-gray-50 rounded font-medium transition" {{ $alunos->isEmpty() ? 'disabled' : '' }}>
                     Baixar PDF
                 </button>
-                <button id="btn-enviar-email" type="submit" data-acao="enviar" class="px-6 py-3 bg-primary hover:bg-primary-light text-white rounded font-medium transition" {{ $alunos->isEmpty() || $periodos === [] ? 'disabled' : '' }}>
+                <button id="btn-enviar-email" type="submit" data-acao="enviar" class="px-6 py-3 bg-primary hover:bg-primary-light text-white rounded font-medium transition" {{ $alunos->isEmpty() ? 'disabled' : '' }}>
                     Gerar e enviar e-mail
                 </button>
             </div>
@@ -209,6 +243,44 @@
         const comboPeriodoLista = document.getElementById('combo-periodo-lista');
         const comboPeriodoLabel = document.getElementById('combo-periodo-label');
         const campoPeriodo = document.getElementById('campo-periodo');
+        const blocoLiberado = document.getElementById('bloco-periodo-liberado');
+        const blocoPersonalizado = document.getElementById('bloco-periodo-personalizado');
+        const campoDataInicio = document.getElementById('campo-data-inicio');
+        const campoDataFim = document.getElementById('campo-data-fim');
+        const radiosModo = form.querySelectorAll('input[name="modo"]');
+        const temPeriodosLiberados = {{ $periodos === [] ? 'false' : 'true' }};
+        const semAlunos = {{ $alunos->isEmpty() ? 'true' : 'false' }};
+
+        function modoAtual() {
+            const marcado = form.querySelector('input[name="modo"]:checked');
+            return marcado ? marcado.value : 'liberado';
+        }
+
+        function aplicarModo() {
+            const personalizado = modoAtual() === 'personalizado';
+            if (blocoLiberado) blocoLiberado.classList.toggle('hidden', personalizado);
+            if (blocoPersonalizado) blocoPersonalizado.classList.toggle('hidden', !personalizado);
+            if (campoPeriodo) {
+                if (personalizado) {
+                    campoPeriodo.removeAttribute('required');
+                } else if (temPeriodosLiberados) {
+                    campoPeriodo.setAttribute('required', 'required');
+                }
+            }
+            [campoDataInicio, campoDataFim].forEach(function(campo) {
+                if (!campo) return;
+                if (personalizado) {
+                    campo.setAttribute('required', 'required');
+                } else {
+                    campo.removeAttribute('required');
+                }
+            });
+        }
+
+        radiosModo.forEach(function(radio) {
+            radio.addEventListener('change', aplicarModo);
+        });
+        aplicarModo();
 
         function ligarCombo(raiz, botao, lista, rotulo, campo) {
             if (!botao || !lista || !campo || !rotulo) {
@@ -294,7 +366,7 @@
                     b.disabled = true;
                     return;
                 }
-                b.disabled = {{ $alunos->isEmpty() || $periodos === [] ? 'true' : 'false' }};
+                b.disabled = semAlunos;
             });
         }
 
@@ -442,7 +514,22 @@
                 alunoCombo.abrir();
                 return;
             }
-            if (!campoPeriodo || !campoPeriodo.value) {
+            if (modoAtual() === 'personalizado') {
+                if (!campoDataInicio || !campoDataInicio.value) {
+                    if (campoDataInicio) campoDataInicio.focus();
+                    return;
+                }
+                if (!campoDataFim || !campoDataFim.value) {
+                    if (campoDataFim) campoDataFim.focus();
+                    return;
+                }
+                if (campoDataFim.value < campoDataInicio.value) {
+                    campoDataFim.setCustomValidity('A data final precisa ser igual ou depois da inicial.');
+                    campoDataFim.reportValidity();
+                    campoDataFim.setCustomValidity('');
+                    return;
+                }
+            } else if (!campoPeriodo || !campoPeriodo.value) {
                 if (comboPeriodoBtn) comboPeriodoBtn.classList.add('border-red-500');
                 periodoCombo.abrir();
                 return;
