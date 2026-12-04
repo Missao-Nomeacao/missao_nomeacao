@@ -156,7 +156,7 @@ A trava do sync (`tutory.job.sincronizar-alunos.YYYY-MM-DD`) vale para o agendad
 
 O deploy é a Action `deploy.yml`, no push da branch `master`, por rsync para a Hostinger. `develop` é a branch de integração. A Action roda `composer install --no-dev`, `php artisan migrate --force` e o cron.
 
-O rsync usa `--delete` e **preserva** o que existe só no servidor: `.env`, `database/*.sqlite*`, `public/storage/` (capas de turma) e `storage/app/public/`. Não apague esses excludes. Não commite `.env`, SQLite, PDF gerado nem HTML de debug da Tutory (`adminUser.token` vaza).
+O rsync usa `--delete` e **preserva** o que existe só no servidor: `.env`, `database/*.sqlite*`, `public/storage/` (capas de turma, depoimentos e materiais) e `storage/app/public/`. Nos ARGS há também `--filter=P_…` (protect). Antes do rsync o deploy copia `public/storage` para `public_html/.mn-uploads-backup` (fora de `server/`); depois restaura esse backup e roda `php artisan depoimentos:restaurar-imagens` (recoloca sementes de `database/depoimentos-iniciais` se o arquivo sumiu). Não apague esses excludes nem o backup/restore. Não commite `.env`, SQLite, PDF gerado nem HTML de debug da Tutory (`adminUser.token` vaza).
 
 `PASTA_DOWNLOAD` vazio cai em `public/pdfs`, que está no `.gitignore`. Prefira um diretório fora de `public/` quando for configurar caminho novo.
 
