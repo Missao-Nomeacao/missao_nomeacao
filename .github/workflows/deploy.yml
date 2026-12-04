@@ -17,15 +17,28 @@ jobs:
         with:
           SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_KEY }}
           # --delete apaga no servidor o que não está no git. .env, sqlite e
-          # uploads (capas das turmas em public/storage) existem só na Hostinger.
-          # O --exclude precisa estar nos ARGS (ssh-deploy quebra ARGS por espaço;
-          # não use aspas internas).
-          ARGS: "-avzr --delete --exclude=.env --exclude=.env.backup --exclude=.env.local --exclude=.env.production --exclude=public/storage/ --exclude=storage/app/public/"
+          # uploads (capas, depoimentos e materiais em public/storage) existem
+          # só na Hostinger. O --exclude e o filtro P (protect) precisam estar
+          # nos ARGS (ssh-deploy quebra ARGS por espaço; não use aspas internas).
+          # SCRIPT_BEFORE/AFTER fazem backup/restore fora de server/ para o
+          # caso do exclude falhar.
+          ARGS: "-avzr --delete --filter=P_public/storage/ --filter=P_storage/app/public/ --exclude=.env --exclude=.env.backup --exclude=.env.local --exclude=.env.production --exclude=public/storage/ --exclude=storage/app/public/"
           REMOTE_PORT: ${{ secrets.HOSTINGER_PORT }}
           REMOTE_HOST: ${{ secrets.HOSTINGER_HOST }}
           REMOTE_USER: ${{ secrets.HOSTINGER_USER }}
           TARGET: "domains/missaonomeacao.com.br/public_html/server/"
           EXCLUDE: "/.git/, /node_modules/, /vendor/, .env, .env.backup, .env.local, .env.production, /database/*.sqlite*, /public/storage/, /storage/app/public/, /storage/logs/, /storage/framework/cache/, /storage/framework/sessions/, /storage/framework/views/"
+          SCRIPT_BEFORE_REQUIRED: "true"
+          SCRIPT_BEFORE: |
+            APP_DIR="domains/missaonomeacao.com.br/public_html/server"
+            BACKUP_DIR="domains/missaonomeacao.com.br/public_html/.mn-uploads-backup"
+            mkdir -p "$BACKUP_DIR"
+            if [ -d "$APP_DIR/public/storage" ]; then
+              rsync -a --delete "$APP_DIR/public/storage/" "$BACKUP_DIR/"
+              echo "Backup de public/storage gravado em .mn-uploads-backup"
+            else
+              echo "public/storage ainda nao existe; backup vazio"
+            fi
           SCRIPT_AFTER_REQUIRED: "true"
           SCRIPT_AFTER: |
             cd domains/missaonomeacao.com.br/public_html/server
@@ -33,11 +46,18 @@ jobs:
               echo "ERRO: .env ausente em public_html/server. O rsync --delete nao deve apagar este arquivo."
               exit 1
             fi
+            BACKUP_DIR="../.mn-uploads-backup"
+            mkdir -p public/storage
+            if [ -d "$BACKUP_DIR" ] && [ "$(ls -A "$BACKUP_DIR" 2>/dev/null)" ]; then
+              rsync -a "$BACKUP_DIR/" public/storage/
+              echo "Uploads restaurados de .mn-uploads-backup"
+            fi
             composer install --no-dev --no-interaction --optimize-autoloader
             if [ ! -f database/database.sqlite ]; then
               touch database/database.sqlite
             fi
             php artisan migrate --force --no-interaction
+            php artisan depoimentos:restaurar-imagens --no-interaction
             bash scripts/instalar-cron-scheduler.sh
 
       - name: Cron de todo minuto na Hostinger

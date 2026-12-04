@@ -279,6 +279,11 @@ class RelatoriosMentorTest extends TestCase
         $this->assertStringContainsString('/public/storage/', $yml);
         $this->assertStringContainsString('--exclude=storage/app/public/', $yml);
         $this->assertStringContainsString('/storage/app/public/', $yml);
+        $this->assertStringContainsString('--filter=P_public/storage/', $yml);
+        $this->assertStringContainsString('--filter=P_storage/app/public/', $yml);
+        $this->assertStringContainsString('SCRIPT_BEFORE:', $yml);
+        $this->assertStringContainsString('.mn-uploads-backup', $yml);
+        $this->assertStringContainsString('depoimentos:restaurar-imagens', $yml);
 
         $gitignore = (string) file_get_contents(base_path('.gitignore'));
         $this->assertStringContainsString('/public/storage', $gitignore);
