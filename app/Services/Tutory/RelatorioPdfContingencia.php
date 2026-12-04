@@ -25,8 +25,11 @@ class RelatorioPdfContingencia
 
     public const HEADER_EMAIL_MENSAGEM = 'X-Contingencia-Email-Mensagem';
 
+    /** Código interno do intervalo livre (não é quinzena 1/2). */
+    public const PERIODO_PERSONALIZADO = 'C';
+
     /**
-     * @param  array{year_month: string, period: string, label?: string, inicio?: string, fim?: string}  $periodo
+     * @param  array{year_month: string, period: string, label?: string, inicio?: string, fim?: string, personalizado?: bool}  $periodo
      */
     public function gerar(Aluno $aluno, array $periodo, ?callable $logger = null): string
     {
@@ -35,19 +38,8 @@ class RelatorioPdfContingencia
             throw new RuntimeException('Aluno sem id da Tutory. Sincronize os alunos ativos e tente de novo.');
         }
 
-        $mes = \DateTimeImmutable::createFromFormat('Y-m-d', $periodo['year_month'].'-01');
-        if ($mes === false) {
-            throw new RuntimeException('Mês do período inválido.');
-        }
-
         $log = $this->loggerComArquivo($logger);
-
-        $downloader = new CoachReportDownloader(
-            periodo: (string) $periodo['period'],
-            logger: $log,
-            teste: false,
-            referenciaMes: $mes,
-        );
+        $downloader = $this->montarDownloader($periodo, $log);
 
         try {
             return $downloader->gerarPdfParaAluno($tutoryId, $aluno->nome, $aluno);
@@ -55,6 +47,50 @@ class RelatorioPdfContingencia
             $this->registrarErro('Falha ao gerar o PDF da contingência.', $aluno, $periodo, $exc);
             throw $exc;
         }
+    }
+
+    /**
+     * @param  array{year_month: string, period: string, label?: string, inicio?: string, fim?: string, personalizado?: bool}  $periodo
+     */
+    private function montarDownloader(array $periodo, callable $log): CoachReportDownloader
+    {
+        if ($this->ehPersonalizado($periodo)) {
+            $inicio = \DateTimeImmutable::createFromFormat('Y-m-d', (string) ($periodo['inicio'] ?? ''));
+            $fim = \DateTimeImmutable::createFromFormat('Y-m-d', (string) ($periodo['fim'] ?? ''));
+            if (! $inicio instanceof \DateTimeImmutable || ! $fim instanceof \DateTimeImmutable) {
+                throw new RuntimeException('Intervalo personalizado inválido.');
+            }
+
+            return new CoachReportDownloader(
+                periodo: self::PERIODO_PERSONALIZADO,
+                logger: $log,
+                teste: false,
+                referenciaMes: null,
+                intervaloInicio: $inicio,
+                intervaloFim: $fim,
+            );
+        }
+
+        $mes = \DateTimeImmutable::createFromFormat('Y-m-d', $periodo['year_month'].'-01');
+        if ($mes === false) {
+            throw new RuntimeException('Mês do período inválido.');
+        }
+
+        return new CoachReportDownloader(
+            periodo: (string) $periodo['period'],
+            logger: $log,
+            teste: false,
+            referenciaMes: $mes,
+        );
+    }
+
+    /**
+     * @param  array{period?: string, personalizado?: bool, inicio?: string, fim?: string}  $periodo
+     */
+    private function ehPersonalizado(array $periodo): bool
+    {
+        return ($periodo['personalizado'] ?? false) === true
+            || (string) ($periodo['period'] ?? '') === self::PERIODO_PERSONALIZADO;
     }
 
     /**
@@ -139,6 +175,10 @@ class RelatorioPdfContingencia
         $ini = \DateTimeImmutable::createFromFormat('Y-m-d', $inicio);
         $fimDt = \DateTimeImmutable::createFromFormat('Y-m-d', $fim);
         if ($ini instanceof \DateTimeImmutable && $fimDt instanceof \DateTimeImmutable) {
+            if ($this->ehPersonalizado($periodo)) {
+                return $ini->format('d/m/Y').' a '.$fimDt->format('d/m/Y');
+            }
+
             return $ini->format('d/m/Y').' a '.$fimDt->format('d/m/Y').' (período '.$periodo['period'].')';
         }
 

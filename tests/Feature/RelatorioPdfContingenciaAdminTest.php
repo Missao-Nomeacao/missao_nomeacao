@@ -66,6 +66,10 @@ class RelatorioPdfContingenciaAdminTest extends TestCase
             ->assertSee('Meses visíveis')
             ->assertSee('combo-aluno-lista')
             ->assertSee('combo-periodo-lista')
+            ->assertSee('Quinzena liberada')
+            ->assertSee('Intervalo personalizado')
+            ->assertSee('name="data_inicio"', false)
+            ->assertSee('name="data_fim"', false)
             ->assertSee('max-h-48')
             ->assertSee('overflow-y-auto')
             ->getContent();
@@ -174,6 +178,7 @@ class RelatorioPdfContingenciaAdminTest extends TestCase
             ->from(route('relatorios-pdf-contingencia.index'))
             ->post(route('relatorios-pdf-contingencia.gerar'), [
                 'aluno_id' => $aluno->id,
+                'modo' => 'liberado',
                 'periodo' => '2026-09|2',
             ])
             ->assertRedirect(route('relatorios-pdf-contingencia.index'))
@@ -183,10 +188,86 @@ class RelatorioPdfContingenciaAdminTest extends TestCase
             ->from(route('relatorios-pdf-contingencia.index'))
             ->post(route('relatorios-pdf-contingencia.gerar'), [
                 'aluno_id' => [$aluno->id],
+                'modo' => 'liberado',
                 'periodo' => '2026-09|1',
             ])
             ->assertRedirect(route('relatorios-pdf-contingencia.index'))
             ->assertSessionHasErrors('aluno_id');
+    }
+
+    public function test_rejeita_intervalo_personalizado_invalido(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-09-17 12:00:00', 'America/Sao_Paulo'));
+        $user = User::factory()->create();
+        $aluno = Aluno::create([
+            'tutory_id' => '7711',
+            'nome' => 'Giovanna',
+            'email' => 'giovanna@example.com',
+            'recebe_email' => true,
+        ]);
+
+        $this->actingAs($user)
+            ->from(route('relatorios-pdf-contingencia.index'))
+            ->post(route('relatorios-pdf-contingencia.gerar'), [
+                'aluno_id' => $aluno->id,
+                'modo' => 'personalizado',
+                'data_inicio' => '2026-09-10',
+                'data_fim' => '2026-09-01',
+            ])
+            ->assertRedirect(route('relatorios-pdf-contingencia.index'))
+            ->assertSessionHasErrors('data_fim');
+
+        $this->actingAs($user)
+            ->from(route('relatorios-pdf-contingencia.index'))
+            ->post(route('relatorios-pdf-contingencia.gerar'), [
+                'aluno_id' => $aluno->id,
+                'modo' => 'personalizado',
+                'data_inicio' => '2025-12-01',
+                'data_fim' => '2025-12-20',
+            ])
+            ->assertRedirect(route('relatorios-pdf-contingencia.index'))
+            ->assertSessionHasErrors('data_inicio');
+    }
+
+    public function test_gera_pdf_com_intervalo_maior_que_quinzena(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-09-17 12:00:00', 'America/Sao_Paulo'));
+        Mail::fake();
+        $user = User::factory()->create();
+        $aluno = Aluno::create([
+            'tutory_id' => '7711',
+            'nome' => 'Giovanna',
+            'email' => 'giovanna@example.com',
+            'recebe_email' => true,
+        ]);
+
+        $caminho = sys_get_temp_dir().'/relatorio_consolidado_contingencia_'.uniqid('', true).'.pdf';
+        file_put_contents($caminho, '%PDF-1.4 contingencia-personalizado');
+
+        $fake = Mockery::mock(RelatorioPdfContingencia::class);
+        $fake->shouldReceive('gerar')
+            ->once()
+            ->withArgs(function (Aluno $recebido, array $periodo) use ($aluno): bool {
+                return $recebido->is($aluno)
+                    && ($periodo['personalizado'] ?? false) === true
+                    && $periodo['period'] === RelatorioPdfContingencia::PERIODO_PERSONALIZADO
+                    && $periodo['inicio'] === '2026-08-01'
+                    && $periodo['fim'] === '2026-08-31';
+            })
+            ->andReturn($caminho);
+        $this->app->instance(RelatorioPdfContingencia::class, $fake);
+
+        $response = $this->actingAs($user)
+            ->post(route('relatorios-pdf-contingencia.gerar'), [
+                'aluno_id' => $aluno->id,
+                'modo' => 'personalizado',
+                'data_inicio' => '2026-08-01',
+                'data_fim' => '2026-08-31',
+            ]);
+
+        $response->assertOk();
+        $response->assertDownload(basename($caminho));
+        Mail::assertNothingSent();
     }
 
     public function test_gera_pdf_para_download_sem_enviar_email(): void

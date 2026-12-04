@@ -239,6 +239,40 @@ class RelatoriosMentorTest extends TestCase
         );
     }
 
+    public function test_intervalo_personalizado_ignora_a_quinzena(): void
+    {
+        $downloader = new CoachReportDownloader(
+            'C',
+            static function (): void {},
+            false,
+            null,
+            new \DateTimeImmutable('2026-08-01'),
+            new \DateTimeImmutable('2026-08-31'),
+        );
+        $ref = new ReflectionClass($downloader);
+        $iso = $ref->getMethod('datasPeriodoIso');
+        $br = $ref->getMethod('datasPeriodoBr');
+
+        $this->assertTrue($downloader->temIntervaloPersonalizado());
+        $this->assertSame(['2026-08-01', '2026-08-31'], $iso->invoke($downloader));
+        $this->assertSame(['01/08/2026', '31/08/2026'], $br->invoke($downloader));
+        $this->assertSame('01/08/2026 a 31/08/2026', $downloader->rotuloPeriodoAtual());
+    }
+
+    public function test_sem_intervalo_personalizado_a_quinzena_segue_igual(): void
+    {
+        $downloader = new CoachReportDownloader(
+            '1',
+            static function (): void {},
+            false,
+            new \DateTimeImmutable('2026-09-01'),
+        );
+        $this->assertFalse($downloader->temIntervaloPersonalizado());
+        $this->assertSame('SETEMBRO - PERÍODO 1', $downloader->rotuloPeriodoAtual());
+        $iso = (new ReflectionClass($downloader))->getMethod('datasPeriodoIso');
+        $this->assertSame(['2026-09-01', '2026-09-15'], $iso->invoke($downloader));
+    }
+
     public function test_nao_aplica_marca_dagua_diagonal(): void
     {
         $php = (string) file_get_contents((new ReflectionClass(CoachReportDownloader::class))->getFileName());

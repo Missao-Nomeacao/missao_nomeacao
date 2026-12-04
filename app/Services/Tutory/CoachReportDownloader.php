@@ -128,6 +128,14 @@ class CoachReportDownloader
      */
     private ?\DateTimeImmutable $referenciaMes;
 
+    /**
+     * Intervalo livre da contingência (maior que uma quinzena). Quando
+     * definido, ignora o cálculo 01–15 / 16–fim. O job quinzenal não usa.
+     */
+    private ?\DateTimeImmutable $intervaloInicio;
+
+    private ?\DateTimeImmutable $intervaloFim;
+
     private string $cookieFile;
 
     private ?FileCookieJar $cookieJar = null;
@@ -157,6 +165,8 @@ class CoachReportDownloader
         ?callable $logger = null,
         bool $teste = false,
         ?\DateTimeInterface $referenciaMes = null,
+        ?\DateTimeInterface $intervaloInicio = null,
+        ?\DateTimeInterface $intervaloFim = null,
     ) {
         $this->periodo = $periodo;
         $this->teste = $teste;
@@ -169,10 +179,21 @@ class CoachReportDownloader
                 ? $referenciaMes
                 : \DateTimeImmutable::createFromInterface($referenciaMes)
             )->modify('first day of this month')->setTime(0, 0, 0);
+        $this->intervaloInicio = $intervaloInicio === null
+            ? null
+            : ($intervaloInicio instanceof \DateTimeImmutable
+                ? $intervaloInicio
+                : \DateTimeImmutable::createFromInterface($intervaloInicio)
+            )->setTime(0, 0, 0);
+        $this->intervaloFim = $intervaloFim === null
+            ? null
+            : ($intervaloFim instanceof \DateTimeImmutable
+                ? $intervaloFim
+                : \DateTimeImmutable::createFromInterface($intervaloFim)
+            )->setTime(0, 0, 0);
 
         $loginUrl = trim((string) env('LOGIN_URL', ''));
-        $this->urlLogin = $loginUrl !== '' ? $loginUrl : 'https://admin.tutory.com.br/login';
-        // TEMP (teste): credenciais hardcoded — trocar por .env depois
+        $this->urlLogin = $loginUrl !== '' ? $loginUrl : 'https://admin.tutory.com.br/login';        // TEMP (teste): credenciais hardcoded — trocar por .env depois
         $this->senha = '05473793150';
         $this->email = 'missaonomeacao';
         $pastaEnv = trim((string) env('PASTA_DOWNLOAD', ''));
@@ -309,9 +330,35 @@ class CoachReportDownloader
     private function validarConfig(): void
     {
         // TEMP: credenciais hardcoded para teste — validação de .env desativada
+        if ($this->temIntervaloPersonalizado()) {
+            if ($this->intervaloInicio > $this->intervaloFim) {
+                throw new RuntimeException('A data inicial do intervalo não pode ser depois da final.');
+            }
+
+            return;
+        }
+
         if (! in_array($this->periodo, ['1', '2'], true)) {
             throw new RuntimeException('--periodo deve ser 1 ou 2.');
         }
+    }
+
+    public function temIntervaloPersonalizado(): bool
+    {
+        return $this->intervaloInicio instanceof \DateTimeImmutable
+            && $this->intervaloFim instanceof \DateTimeImmutable;
+    }
+
+    /**
+     * Rótulo exibido no PDF/compositor: quinzena oficial ou intervalo livre.
+     */
+    public function rotuloPeriodoAtual(): string
+    {
+        if ($this->temIntervaloPersonalizado()) {
+            return $this->intervaloInicio->format('d/m/Y').' a '.$this->intervaloFim->format('d/m/Y');
+        }
+
+        return RelatorioConsolidadoLayout::rotuloPeriodo($this->periodo, $this->mesDoPeriodo());
     }
 
     private function expandHome(string $path): string
@@ -413,6 +460,10 @@ class CoachReportDownloader
      */
     private function mesDoPeriodo(?\DateTimeInterface $ref = null): \DateTimeImmutable
     {
+        if ($this->temIntervaloPersonalizado() && $ref === null) {
+            return $this->intervaloInicio->modify('first day of this month')->setTime(0, 0, 0);
+        }
+
         if ($this->referenciaMes !== null && $ref === null) {
             return $this->referenciaMes;
         }
@@ -435,6 +486,13 @@ class CoachReportDownloader
      */
     private function datasPeriodoIso(?\DateTimeInterface $ref = null): array
     {
+        if ($this->temIntervaloPersonalizado() && $ref === null) {
+            return [
+                $this->intervaloInicio->format('Y-m-d'),
+                $this->intervaloFim->format('Y-m-d'),
+            ];
+        }
+
         $mes = $this->mesDoPeriodo($ref);
         if ($this->periodo === '1') {
             return [$mes->format('Y-m-01'), $mes->format('Y-m-15')];
@@ -1069,7 +1127,7 @@ class CoachReportDownloader
             '--url-horas-liquidas', $urlsPorModelo['horas-liquidas'],
             '--url-questoes', $urlsPorModelo['questoes'],
             '--url-progresso', $urlsPorModelo['progresso'],
-            '--rotulo-periodo', RelatorioConsolidadoLayout::rotuloPeriodo($this->periodo, $this->mesDoPeriodo()),
+            '--rotulo-periodo', $this->rotuloPeriodoAtual(),
         ];
         $cookie = $this->cookieHeader();
         if ($cookie !== '') {
