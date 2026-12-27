@@ -5,6 +5,7 @@ use App\Http\Controllers\AnonymousVisitAdminController;
 use App\Http\Controllers\AnonymousVisitController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\BoasVindasAdminController;
+use App\Http\Controllers\ConciliacaoAdminController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DesempenhoAdminController;
 use App\Http\Controllers\InscricaoAdminController;
@@ -109,6 +110,18 @@ Route::middleware(['auth'])->prefix('admin')->group(function () {
     Route::put('/relatorios-pdf-contingencia', [RelatorioPdfContingenciaController::class, 'update'])->name('relatorios-pdf-contingencia.update');
     Route::get('/relatorios-pdf-contingencia/progresso', [RelatorioPdfContingenciaController::class, 'progresso'])->name('relatorios-pdf-contingencia.progresso');
     Route::post('/relatorios-pdf-contingencia', [RelatorioPdfContingenciaController::class, 'gerar'])->name('relatorios-pdf-contingencia.gerar');
+
+    // Conciliação de edital: base de editais e resultados dos alunos
+    Route::get('/conciliacao', [ConciliacaoAdminController::class, 'index'])->name('conciliacao-admin.index');
+    Route::get('/conciliacao/base', [ConciliacaoAdminController::class, 'base'])->name('conciliacao-admin.base');
+    Route::get('/conciliacao/dados', [ConciliacaoAdminController::class, 'dados'])->name('conciliacao-admin.dados');
+    Route::post('/conciliacao/regras', [ConciliacaoAdminController::class, 'salvarRegras'])->name('conciliacao-admin.regras');
+    Route::post('/conciliacao/editais/{codigo}', [ConciliacaoAdminController::class, 'salvarEdital'])->where('codigo', '[A-Za-z0-9_-]{1,60}')->name('conciliacao-admin.editais.salvar');
+    Route::delete('/conciliacao/editais/{codigo}', [ConciliacaoAdminController::class, 'excluirEdital'])->where('codigo', '[A-Za-z0-9_-]{1,60}')->name('conciliacao-admin.editais.excluir');
+    Route::get('/conciliacao/resultados', [ConciliacaoAdminController::class, 'resultados'])->name('conciliacao-admin.resultados');
+    Route::get('/conciliacao/resultados/{resultado}', [ConciliacaoAdminController::class, 'resultado'])->name('conciliacao-admin.resultados.show');
+    Route::delete('/conciliacao/resultados/{resultado}', [ConciliacaoAdminController::class, 'excluirResultado'])->name('conciliacao-admin.resultados.destroy');
+    Route::put('/conciliacao/codigo', [ConciliacaoAdminController::class, 'salvarCodigo'])->name('conciliacao-admin.codigo');
 
     // Leads routes
     Route::get('/leads', [LeadAdminController::class, 'index'])->name('leads.index');
