@@ -20,9 +20,10 @@ jobs:
           # uploads (capas, depoimentos e materiais em public/storage) existem
           # só na Hostinger. O --exclude e o filtro P (protect) precisam estar
           # nos ARGS (ssh-deploy quebra ARGS por espaço; não use aspas internas).
+          # A política de privacidade (usada pela Atena) também só existe no servidor.
           # SCRIPT_BEFORE/AFTER fazem backup/restore fora de server/ para o
           # caso do exclude falhar.
-          ARGS: "-avzr --delete --filter=P_public/storage/ --filter=P_storage/app/public/ --exclude=.env --exclude=.env.backup --exclude=.env.local --exclude=.env.production --exclude=public/storage/ --exclude=storage/app/public/"
+          ARGS: "-avzr --delete --filter=P_public/storage/ --filter=P_storage/app/public/ --filter=P_public/politica-de-privacidade.html --exclude=.env --exclude=.env.backup --exclude=.env.local --exclude=.env.production --exclude=public/storage/ --exclude=storage/app/public/"
           REMOTE_PORT: ${{ secrets.HOSTINGER_PORT }}
           REMOTE_HOST: ${{ secrets.HOSTINGER_HOST }}
           REMOTE_USER: ${{ secrets.HOSTINGER_USER }}
